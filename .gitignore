@@ -1,16 +1,32 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
 
-# Virtual environments
-.venv
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
-__pycache__/
-*.py[cod]
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Generated files
 .pytest_cache/
+htmlcov/
+.coverage
+
+# Temporary files
+*.tmp
+.DS_Store

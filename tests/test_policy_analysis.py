@@ -1,0 +1,103 @@
+from unittest.mock import patch
+
+from claimsphere_ai.agents.policy_analysis_agent import (
+    run_policy_clause_analysis,
+)
+from claimsphere_ai.schemas.policy_schema import (
+    PolicyRAGResult,
+    PolicyClauseReference,
+    PolicyCoverageAnalysisResult,
+)
+
+
+def test_policy_analysis_with_no_retrieved_clauses():
+
+    rag_result = PolicyRAGResult(
+        query="Accidental vehicle damage",
+        retrieved_clauses=[],
+        status="not_found",
+    )
+
+    result = run_policy_clause_analysis(
+        claim_context="Synthetic accidental vehicle damage claim.",
+        policy_rag_result=rag_result,
+    )
+
+    assert result.coverage_status == "unclear"
+    assert result.supporting_findings == []
+
+
+@patch("claimsphere_ai.agents.policy_analysis_agent.get_structured_llm")
+def test_policy_analysis_with_potential_coverage(mock_get_llm):
+
+    expected_result = PolicyCoverageAnalysisResult(
+        coverage_status="potentially_applicable",
+        analysis_summary="Accidental damage may be covered.",
+        applicable_coverages=["Own damage"],
+        supporting_findings=[
+            {
+                "finding": "Accidental damage may be covered.",
+                "source": "sample_policy.pdf",
+                "page": 1,
+                "supporting_clause": "Loss or damage to the insured vehicle.",
+            }
+        ],
+    )
+
+    mock_llm = mock_get_llm.return_value
+    mock_llm.invoke.return_value = expected_result
+
+    rag_result = PolicyRAGResult(
+        query="Accidental vehicle damage",
+        status="found",
+        retrieved_clauses=[
+            PolicyClauseReference(
+                source="sample_policy.pdf",
+                page=1,
+                content="Loss or damage to the insured vehicle.",
+            )
+        ],
+    )
+
+    result = run_policy_clause_analysis(
+        claim_context="Synthetic accidental vehicle damage claim.",
+        policy_rag_result=rag_result,
+    )
+
+    assert result.coverage_status == "potentially_applicable"
+    assert len(result.supporting_findings) == 1
+    mock_llm.invoke.assert_called_once()
+
+
+@patch("claimsphere_ai.agents.policy_analysis_agent.get_structured_llm")
+def test_policy_analysis_with_potential_exclusion(mock_get_llm):
+
+    expected_result = PolicyCoverageAnalysisResult(
+        coverage_status="potential_exclusion",
+        analysis_summary="A policy exclusion may apply.",
+        potential_exclusions=["Wear and tear"],
+    )
+
+    mock_llm = mock_get_llm.return_value
+    mock_llm.invoke.return_value = expected_result
+
+    rag_result = PolicyRAGResult(
+        query="Vehicle wear and tear exclusion",
+        status="found",
+        retrieved_clauses=[
+            PolicyClauseReference(
+                source="sample_policy.pdf",
+                page=5,
+                content="Loss caused by wear and tear is excluded.",
+            )
+        ],
+    )
+
+    result = run_policy_clause_analysis(
+        claim_context="Synthetic vehicle damage claim.",
+        policy_rag_result=rag_result,
+    )
+
+    assert result.coverage_status == "potential_exclusion"
+    assert "Wear and tear" in result.potential_exclusions
+    mock_llm.invoke.assert_called_once()
