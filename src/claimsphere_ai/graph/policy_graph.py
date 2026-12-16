@@ -210,8 +210,15 @@ def policy_rag_node(state: PolicyGraphState):
     submission = state.get("claim_submission")
     reported_damage = submission.reported_damage if submission else []
 
-    query = f"Insurer: {policy_result.insurer_name}. Policy type: {policy_result.policy_type}. Coverages: {policy_result.coverages}. Exclusions: {policy_result.exclusions}. Reported damage: {reported_damage}"
-
+    query = (
+    "SBI General standalone motor own damage policy for private cars. "
+    "Section 2 Coverage: Loss of or damage to the vehicle insured. "
+    "Find the clause stating that the company indemnifies the insured "
+    "against loss or damage caused by accidental external means. "
+    "Also retrieve relevant exclusions, depreciation deductions, "
+    "deductibles, terms and conditions. "
+    f"Reported damage: {reported_damage}"
+)
     result = run_policy_rag(query=query)
 
     return {"policy_rag_result": result}

@@ -1,19 +1,27 @@
 
 from claimsphere_ai.rag.vector_store import get_vector_store
-from claimsphere_ai.schemas.policy_schema import PolicyRAGResult, PolicyClauseReference
+from claimsphere_ai.schemas.policy_schema import (
+    PolicyRAGResult,
+    PolicyClauseReference,
+)
 
 
-def retrieve_policy_context(query: str, k: int = 3) -> PolicyRAGResult:
-    vector_store = get_vector_store()
+POLICY_NAMESPACE = "sbi_policy_v2"
+
+
+def retrieve_policy_context(
+    query: str,
+    k: int = 5,
+) -> PolicyRAGResult:
+
+    vector_store = get_vector_store(namespace=POLICY_NAMESPACE)
 
     results = vector_store.similarity_search(
         query,
         k=k,
-        filter={
-            "insurer_name": "SBI General Insurance Company Limited",
-            "uin": "IRDAN144RP0001V01201920",
-        },
     )
+
+    print("Similarity matches:", len(results))
 
     clauses = [
         PolicyClauseReference(

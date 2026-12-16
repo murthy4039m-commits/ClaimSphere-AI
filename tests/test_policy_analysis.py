@@ -9,6 +9,7 @@ from claimsphere_ai.schemas.policy_schema import (
     PolicyCoverageAnalysisResult,
 )
 
+from claimsphere_ai.schemas.policy_schema import PolicyClauseFinding
 
 def test_policy_analysis_with_no_retrieved_clauses():
 
@@ -35,12 +36,21 @@ def test_policy_analysis_with_potential_coverage(mock_get_llm):
         analysis_summary="Accidental damage may be covered.",
         applicable_coverages=["Own damage"],
         supporting_findings=[
-            {
-                "finding": "Accidental damage may be covered.",
-                "source": "sample_policy.pdf",
-                "page": 1,
-                "supporting_clause": "Loss or damage to the insured vehicle.",
-            }
+            PolicyClauseFinding(
+                finding="Main coverage grant.",
+                source="sample_policy.pdf",
+                page=1,
+                supporting_clause=(
+                    "The Company will indemnify the insured "
+                    "against loss or damage to the vehicle insured."
+                ),
+            ),
+            PolicyClauseFinding(
+                finding="Accidental peril.",
+                source="sample_policy.pdf",
+                page=1,
+                supporting_clause="vi. by accidental external means;",
+            ),
         ],
     )
 
@@ -54,7 +64,11 @@ def test_policy_analysis_with_potential_coverage(mock_get_llm):
             PolicyClauseReference(
                 source="sample_policy.pdf",
                 page=1,
-                content="Loss or damage to the insured vehicle.",
+                content=(
+                    "The Company will indemnify the insured "
+                    "against loss or damage to the vehicle insured. "
+                    "vi. by accidental external means;"
+                ),
             )
         ],
     )
@@ -65,18 +79,26 @@ def test_policy_analysis_with_potential_coverage(mock_get_llm):
     )
 
     assert result.coverage_status == "potentially_applicable"
-    assert len(result.supporting_findings) == 1
+    assert len(result.supporting_findings) == 2
     mock_llm.invoke.assert_called_once()
-
-
 @patch("claimsphere_ai.agents.policy_analysis_agent.get_structured_llm")
 def test_policy_analysis_with_potential_exclusion(mock_get_llm):
 
     expected_result = PolicyCoverageAnalysisResult(
-        coverage_status="potential_exclusion",
-        analysis_summary="A policy exclusion may apply.",
-        potential_exclusions=["Wear and tear"],
-    )
+    coverage_status="potential_exclusion",
+    analysis_summary="A policy exclusion may apply.",
+    potential_exclusions=["Wear and tear"],
+    supporting_findings=[
+        PolicyClauseFinding(
+            finding="Wear and tear is excluded.",
+            source="sample_policy.pdf",
+            page=5,
+            supporting_clause=(
+                "Loss caused by wear and tear is excluded."
+            ),
+        )
+    ],
+)
 
     mock_llm = mock_get_llm.return_value
     mock_llm.invoke.return_value = expected_result

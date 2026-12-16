@@ -1,4 +1,3 @@
-
 import os
 
 from dotenv import load_dotenv
@@ -24,8 +23,9 @@ def get_pinecone_index():
     return pc.Index(PINECONE_INDEX_NAME)
 
 
-def get_vector_store():
+def get_vector_store(namespace: str | None = None):
     return PineconeVectorStore(
         index=get_pinecone_index(),
         embedding=get_document_embeddings(),
+        namespace=namespace,
     )

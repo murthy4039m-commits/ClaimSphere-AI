@@ -30,7 +30,7 @@ def load_policy_pdf(pdf_path: str) -> list[Document]:
 
         chunks = text_splitter.split_text(page_text)
 
-        for chunk in chunks:
+        for chunk_index, chunk in enumerate(chunks):
             documents.append(
                 Document(
                     page_content=chunk,
@@ -41,6 +41,7 @@ def load_policy_pdf(pdf_path: str) -> list[Document]:
                         "policy_type": "standalone_own_damage",
                         "product_name": "Stand-Alone Motor Own Damage Cover for Private Car",
                         "uin": "IRDAN144RP0001V01201920",
+                        "chunk_index": chunk_index,
                         "document_type": "policy_wording",
                     },
                 )
