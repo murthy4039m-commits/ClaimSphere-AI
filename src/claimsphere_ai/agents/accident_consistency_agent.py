@@ -68,6 +68,17 @@ def assess_accident_consistency(claim_details: ClaimIntake, damage_assessment: D
     llm = get_structured_llm(AccidentConsistencyAssessment)
     result = llm.invoke(prompt)
 
+    if not independent_evidence:
+        result.assessment_status = "incomplete"
+
+        result.limitations.append(
+            "No independent accident evidence was supplied. "
+            "Accident circumstances could not be independently corroborated."
+        )
+
+        if result.check_result == "clear":
+            result.check_result = "inconclusive"
+
     if claim_details.accident_date and policy_result and policy_result.start_date and policy_result.end_date:
         customer_date = claim_details.accident_date
         customer_date_valid = policy_result.start_date <= customer_date <= policy_result.end_date

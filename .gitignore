@@ -30,3 +30,5 @@ htmlcov/
 # Temporary files
 *.tmp
 .DS_Store
+
+reports/

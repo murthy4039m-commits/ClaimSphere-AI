@@ -399,13 +399,20 @@ def run_fraud_detection(
             "in the checks completed."
         )
     limitations = list(dict.fromkeys(limitations))
+
     return FraudAssessment(
-    assessment_status="completed",
-    risk_level=risk_level,
-    fraud_indicators=indicators,
-    check_results=check_results,
-    check_details=check_details,
-    assessment_summary=summary,
-    human_review_required=True,
-    limitations=limitations,
-)
+        assessment_status=(
+            "completed"
+            if all(
+                value != "inconclusive"
+                for value in check_results.values()
+            )
+            else "incomplete"
+        ),
+        risk_level=risk_level,
+        fraud_indicators=indicators,
+        check_results=check_results,
+        check_details=check_details,
+        assessment_summary=summary,
+        human_review_required=True,
+        limitations=limitations,)

@@ -36,7 +36,7 @@ def test_all_checks_clear_returns_low_risk():
     result = run_fraud_detection(**all_clear_inputs())
     print(result.check_results)
     assert result.risk_level == "low"
-
+    assert result.assessment_status == "completed"
 
 def test_medium_indicator_returns_medium_risk():
     inputs = all_clear_inputs()
@@ -66,3 +66,4 @@ def test_inconclusive_checks_without_indicators_return_undetermined():
     result = run_fraud_detection()
 
     assert result.risk_level == "undetermined"
+    assert result.assessment_status == "incomplete"

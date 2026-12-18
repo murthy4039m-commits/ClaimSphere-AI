@@ -140,11 +140,14 @@ def route_after_claim_intake(state: PolicyGraphState):
 
 
 def route_after_policy_verification(state: PolicyGraphState):
-    """Stop if the policy number was not found."""
+    """Stop if the policy is missing or invalid on the accident date."""
 
     result = state.get("policy_result")
 
     if result is None or not result.policy_found:
+        return "stop"
+
+    if not result.policy_valid_on_accident_date:
         return "stop"
 
     return "continue"
@@ -158,16 +161,38 @@ def stop_investigation_node(state: PolicyGraphState):
 
     if state.get("error"):
         message = state["error"]
+
     elif not str(state.get("policy_number") or "").strip():
         message = "Policy number is missing. Investigation stopped."
+
     elif state.get("accident_date") is None:
         message = "Accident date is missing. Investigation stopped."
-    elif state.get("policy_result") is None or not state["policy_result"].policy_found:
-        message = "Policy number not found in database. Investigation stopped."
-    else:
-        message = "Investigation stopped."
 
-    return {"error": message, "policy_result": None}
+    else:
+        result = state.get("policy_result")
+
+        if result is None or not result.policy_found:
+            message = "Policy number not found in database. Investigation stopped."
+
+        elif not result.policy_valid_on_accident_date:
+            if (
+                result.start_date is not None
+                and state["accident_date"] < result.start_date
+            ):
+                message = "Accident occurred before the policy start date."
+
+            elif (
+                result.end_date is not None
+                and state["accident_date"] > result.end_date
+            ):
+                message = "Policy had expired before the accident date."
+
+            else:
+                message = "Policy is invalid on the accident date."
+        else:
+            message = "Investigation stopped."
+
+    return {"error": message}
 
 
 
@@ -199,29 +224,49 @@ def policy_verification_node(state: PolicyGraphState):
     return {"policy_result": result}
 
 
+
 def policy_rag_node(state: PolicyGraphState):
-    """Retrieve relevant clauses from insurer policy documents."""
+    """Retrieve clauses only when insurer and product are compatible."""
 
     policy_result = state.get("policy_result")
 
     if policy_result is None or not policy_result.policy_found:
         return {}
 
+    insurer_name = (policy_result.insurer_name or "").strip().lower()
+    policy_type = (policy_result.policy_type or "").strip().lower()
+
+    # Current Pinecone index contains SBI General standalone own-damage policy.
+    if (
+        insurer_name != "sbi general insurance company limited"
+        or policy_type != "standalone own damage"
+    ):
+        return {
+            "policy_rag_result": PolicyRAGResult(
+                query=(
+                    "Policy retrieval skipped: verified insurer or "
+                    "policy type does not match the indexed SBI policy."
+                ),
+                retrieved_clauses=[],
+                status="not_found",
+            )
+        }
+
     submission = state.get("claim_submission")
     reported_damage = submission.reported_damage if submission else []
 
     query = (
-    "SBI General standalone motor own damage policy for private cars. "
-    "Section 2 Coverage: Loss of or damage to the vehicle insured. "
-    "Find the clause stating that the company indemnifies the insured "
-    "against loss or damage caused by accidental external means. "
-    "Also retrieve relevant exclusions, depreciation deductions, "
-    "deductibles, terms and conditions. "
-    f"Reported damage: {reported_damage}"
-)
+        "SBI General standalone motor own damage policy for private cars. "
+        "Section 2 Coverage: Loss of or damage to the vehicle insured. "
+        "Find clauses concerning accidental external damage, exclusions, "
+        "depreciation deductions, deductibles, and conditions. "
+        f"Reported damage: {reported_damage}"
+    )
+
     result = run_policy_rag(query=query)
 
     return {"policy_rag_result": result}
+
 
 def policy_analysis_node(state: PolicyGraphState):
     """Analyse retrieved policy clauses against claim details."""
@@ -251,19 +296,29 @@ def damage_assessment_node(state: PolicyGraphState):
     """Assess vehicle damage using structured claim details and optional images."""
 
     image_paths = state.get("image_paths", [])
-    # print("DEBUG - image paths received:", image_paths)
     submission = state.get("claim_submission")
-    reported_damage = submission.reported_damage if submission else []
+
+    reported_damage = (
+        submission.reported_damage if submission
+        else state.get("claim_details").vehicle_damage
+        if state.get("claim_details")
+        else []
+    )
+
+    claim_description = (
+        submission.accident_description if submission
+        else state.get("claim_description", "")
+    )
 
     if image_paths:
         damage_result = assess_vehicle_damage_from_image(
-            claim_description=state["claim_description"],
+            claim_description=claim_description,
             image_paths=image_paths,
             reported_damage=reported_damage,
         )
     else:
         damage_result = assess_vehicle_damage(
-            claim_description=state["claim_description"],
+            claim_description=claim_description,
             reported_damage=reported_damage,
         )
 
@@ -275,7 +330,19 @@ def vehicle_identity_node(state: PolicyGraphState):
     image_paths = state.get("image_paths", [])
 
     if not image_paths:
-        return {}
+        return {
+            "vehicle_identity_result": VehicleIdentityAssessment(
+                assessment_status="not_performed",
+                cross_image_consistency="inconclusive",
+                consistency_explanation=(
+                    "Vehicle identity assessment was not performed "
+                    "because no photographs were supplied."
+                ),
+                limitations=[
+                    "No vehicle photographs were available for verification."
+                ],
+            )
+        }
 
     result = assess_vehicle_identity(
         image_paths=image_paths
@@ -285,13 +352,15 @@ def vehicle_identity_node(state: PolicyGraphState):
         "vehicle_identity_result": result
     }
 
-
 def vehicle_database_comparison_node(state: PolicyGraphState):
     """Compare observed vehicle details with PostgreSQL records."""
 
     identity_result = state.get("vehicle_identity_result")
 
     if identity_result is None:
+        return {}
+
+    if identity_result.assessment_status == "not_performed":
         return {}
 
     session = SessionLocal()
@@ -333,7 +402,20 @@ def document_verification_node(state: PolicyGraphState):
     document_path = state.get("document_path")
 
     if not document_path:
-        return {}
+        return {
+            "document_verification_result": DocumentVerificationAssessment(
+                assessment_status="incomplete",
+                check_result="inconclusive",
+                document_type="not_provided",
+                assessment_summary=(
+                    "Document verification was not performed "
+                    "because no document was supplied."
+                ),
+                limitations=[
+                    "No claim document was available for extraction or verification."
+                ],
+            )
+        }
 
     document = extract_policy_document(pdf_path=document_path)
 
@@ -346,6 +428,7 @@ def document_verification_node(state: PolicyGraphState):
     finally:
         session.close()
 
+        
 def fraud_detection_node(state: PolicyGraphState):
     """Combine investigation results and assess potential fraud indicators."""
 
@@ -359,6 +442,7 @@ def fraud_detection_node(state: PolicyGraphState):
     )
 
     return {"fraud_result": result}
+
 # Create the graph
 builder = StateGraph(PolicyGraphState)
 
@@ -397,3 +481,6 @@ builder.add_edge("fraud_detection", END)
 
 # Compile workflow
 policy_graph = builder.compile()
+
+
+
