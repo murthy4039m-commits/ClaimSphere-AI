@@ -59,12 +59,12 @@ class VehicleImageObservation(BaseModel):
 
 class VehicleIdentityAssessment(BaseModel):
     assessment_status: Literal[
-    "completed",
-    "not_performed",
-] = Field(
-    default="not_performed",
-    description="Whether image-based vehicle identity assessment was performed.",
-)
+        "completed",
+        "not_performed",
+    ] = Field(
+        default="not_performed",
+        description="Whether image-based vehicle identity assessment was performed.",
+    )
     image_observations: list[VehicleImageObservation] = Field(
         default_factory=list,
         description="Vehicle identity observations for each submitted photograph."
@@ -91,7 +91,6 @@ class VehicleIdentityAssessment(BaseModel):
         default_factory=list,
         description="Uncertainties and limitations of the image-based assessment."
     )
-
 
 
 class VehicleDatabaseComparison(BaseModel):

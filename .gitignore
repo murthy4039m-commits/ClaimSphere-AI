@@ -31,4 +31,4 @@ htmlcov/
 *.tmp
 .DS_Store
 
-reports/
+/reports/
