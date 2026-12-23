@@ -87,3 +87,98 @@ async def investigate_claim_with_repair_bill(claim_data: str = Form(...), repair
         raise HTTPException(status_code=500, detail="Claim investigation failed due to an internal server error.") from exc
     finally:
         await repair_bill.close()
+
+
+
+@app.post("/claims/investigate-with-evidence")
+async def investigate_claim_with_evidence(
+    claim_data: str = Form(...),
+    vehicle_photos: list[UploadFile] = File(default=[]),
+    accident_documents: list[UploadFile] = File(default=[]),
+):
+    try:
+        submission = ClaimSubmission.model_validate_json(claim_data)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid claim data.") from exc
+
+    if len(vehicle_photos) > 5 or len(accident_documents) > 5:
+        raise HTTPException(status_code=400, detail="Maximum 5 vehicle photos and 5 accident documents allowed.")
+
+    max_file_size = 10 * 1024 * 1024
+    total_size = 0
+
+    try:
+        with TemporaryDirectory() as temp_dir:
+            temp_path = Path(temp_dir)
+            image_paths = []
+            accident_evidence_paths = []
+
+            for index, photo in enumerate(vehicle_photos):
+                content = await photo.read(max_file_size + 1)
+                total_size += len(content)
+
+                if len(content) > max_file_size:
+                    raise HTTPException(status_code=400, detail="Each uploaded file must be 10 MB or smaller.")
+
+                suffix = Path(photo.filename or "").suffix.lower()
+
+                if suffix not in {".jpg", ".jpeg", ".png"}:
+                    raise HTTPException(status_code=400, detail="Vehicle photos must be JPG, JPEG, or PNG.")
+
+                valid_image = (
+                    (suffix in {".jpg", ".jpeg"} and content.startswith(b"\xff\xd8\xff"))
+                    or (suffix == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
+                )
+
+                if not valid_image:
+                    raise HTTPException(status_code=400, detail="Invalid vehicle image file.")
+
+                image_path = temp_path / f"vehicle_{index}{suffix}"
+                image_path.write_bytes(content)
+                image_paths.append(str(image_path))
+
+            for index, document in enumerate(accident_documents):
+                content = await document.read(max_file_size + 1)
+                total_size += len(content)
+
+                if len(content) > max_file_size:
+                    raise HTTPException(status_code=400, detail="Each uploaded file must be 10 MB or smaller.")
+
+                if Path(document.filename or "").suffix.lower() != ".pdf":
+                    raise HTTPException(status_code=400, detail="Accident evidence documents must be PDFs.")
+
+                if not content.startswith(b"%PDF-"):
+                    raise HTTPException(status_code=400, detail="Invalid accident evidence PDF.")
+
+                document_path = temp_path / f"accident_evidence_{index}.pdf"
+                document_path.write_bytes(content)
+                accident_evidence_paths.append(str(document_path))
+
+            if total_size > 30 * 1024 * 1024:
+                raise HTTPException(status_code=400, detail="Total upload size must not exceed 30 MB.")
+
+            final_state = policy_graph.invoke({
+                "claim_submission": submission,
+                "image_paths": image_paths,
+                "accident_evidence_paths": accident_evidence_paths,
+            })
+
+            report_path = generate_final_report(final_state)
+
+        return FileResponse(
+            path=report_path,
+            media_type="application/pdf",
+            filename="claimsphere_investigation_report.pdf",
+        )
+
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Claim investigation with evidence failed")
+        raise HTTPException(
+            status_code=500,
+            detail="Claim investigation failed due to an internal server error.",
+        ) from exc
+    finally:
+        for upload in vehicle_photos + accident_documents:
+            await upload.close()
