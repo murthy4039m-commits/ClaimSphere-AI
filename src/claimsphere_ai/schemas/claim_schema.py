@@ -1,7 +1,7 @@
 
 from datetime import date
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ClaimIntake(BaseModel):
@@ -41,7 +41,20 @@ class ClaimIntake(BaseModel):
 
 class ClaimSubmission(BaseModel):
     """Structured information submitted through the claim form."""
+    @field_validator(
+        "customer_name",
+        "policy_number",
+        "vehicle_registration",
+        "accident_location",
+        "claim_type",
+        "accident_description",
+    )
+    @classmethod
+    def reject_blank_strings(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Field cannot be empty or whitespace only.")
 
+        return value.strip()
     customer_name: str = Field(min_length=2, description="Customer's full name.")
 
     policy_number: str = Field(min_length=1, description="Insurance policy number.")
@@ -59,3 +72,14 @@ class ClaimSubmission(BaseModel):
     accident_description: str = Field(min_length=10, description="Customer's description of the accident.")
 
     reported_damage: list[str] = Field(default_factory=list, description="Vehicle components reported as damaged.")
+
+
+    @field_validator("reported_damage")
+    @classmethod
+    def clean_reported_damage(cls, value: list[str]) -> list[str]:
+        cleaned = [item.strip() for item in value]
+
+        if any(not item for item in cleaned):
+            raise ValueError("Damage descriptions cannot be blank.")
+
+        return cleaned

@@ -487,9 +487,35 @@ def generate_final_report(
         _add_field(story, "Result", "Document verification not available", styles)
 
 
+    # Repair bill verification
+    repair_bill = state.get("repair_bill_result")
+    repair_verification = state.get("repair_bill_verification_result")
+    _add_section(story, "11. Repair Bill Verification", styles)
+
+    if repair_bill:
+        for field, label in [("invoice_number", "Invoice number"), ("invoice_date", "Invoice date"), ("workshop_name", "Workshop"), ("vehicle_registration", "Vehicle registration"), ("subtotal", "Subtotal"), ("tax_amount", "Tax amount"), ("total_amount", "Total amount"), ("currency", "Currency")]:
+            value = _value(repair_bill, field)
+            if value is not None:
+                _add_field(story, label, value, styles)
+
+        _add_model_list(story, "Repair items", _value(repair_bill, "repair_items", []), [("description", "Description"), ("quantity", "Quantity"), ("unit_price", "Unit price"), ("amount", "Amount")], styles)
+
+        if repair_verification:
+            for field, label in [("verification_status", "Verification status"), ("total_bill_amount", "Total bill amount"), ("cost_assessment", "Cost assessment"), ("human_review_required", "Human review required")]:
+                value = _value(repair_verification, field)
+                if value is not None:
+                    _add_field(story, label, value, styles)
+
+            _add_model_list(story, "Repair item findings", _value(repair_verification, "verified_items", []), [("repair_description", "Repair item"), ("verification_status", "Status"), ("matching_vehicle_component", "Vehicle component"), ("explanation", "Explanation")], styles)
+            _add_list(story, "Verification limitations", _value(repair_verification, "limitations", []), styles)
+        else:
+            _add_field(story, "Verification result", "Repair bill verification unavailable", styles)
+    else:
+        _add_field(story, "Result", "No repair bill supplied", styles)
+
     # Fraud assessment
     fraud = state.get("fraud_result")
-    _add_section(story, "11. Fraud Risk Assessment", styles)
+    _add_section(story, "12. Fraud Risk Assessment", styles)
 
     if fraud:
         for field, label in [
@@ -565,7 +591,7 @@ def generate_final_report(
         _add_field(story, "Result", "Fraud assessment not available", styles)
 
     # Final notice
-    _add_section(story, "12. Important Notice", styles)
+    _add_section(story, "13. Important Notice", styles)
     story.append(
         Paragraph(
             "This report presents the outputs and limitations of an AI-assisted "

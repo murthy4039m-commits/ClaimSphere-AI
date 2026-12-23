@@ -3,6 +3,7 @@ import os
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import sessionmaker
 
 load_dotenv()
@@ -16,9 +17,22 @@ DB_PASSWORD = os.getenv("DB_PASSWORD")
 if not DB_PASSWORD:
     raise ValueError("DB_PASSWORD is missing from .env")
 
-DATABASE_URL = (
-    f"postgresql+psycopg://{DB_USER}:{DB_PASSWORD}"
-    f"@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+DB_QUERY = {}
+
+if os.getenv("DB_SSLMODE"):
+    DB_QUERY["sslmode"] = os.getenv("DB_SSLMODE")
+
+if os.getenv("DB_CHANNEL_BINDING"):
+    DB_QUERY["channel_binding"] = os.getenv("DB_CHANNEL_BINDING")
+
+DATABASE_URL = URL.create(
+    drivername="postgresql+psycopg",
+    username=DB_USER,
+    password=DB_PASSWORD,
+    host=DB_HOST,
+    port=int(DB_PORT),
+    database=DB_NAME,
+    query=DB_QUERY,
 )
 
 engine = create_engine(

@@ -21,9 +21,11 @@ from claimsphere_ai.schemas.investigation_schema import (
     AccidentConsistencyAssessment,
     DocumentVerificationAssessment,
 )
+from claimsphere_ai.schemas.repair_verification_schema import RepairBillVerification
 
 def run_fraud_detection(
     policy_result: PolicyVerificationResult | None = None,
+    repair_bill_verification: RepairBillVerification | None = None,
     vehicle_identity: VehicleIdentityAssessment | None = None,
     vehicle_comparison: VehicleDatabaseComparison | None = None,
     damage_assessment: DamageAssessment | None = None,
@@ -371,6 +373,20 @@ def run_fraud_detection(
 
         limitations.extend(document_verification.limitations)
     check_details.append(FraudCheckDetail(check_name="Document Integrity", status=check_results["document_integrity"], explanation=getattr(document_verification, "assessment_summary", "Document verification was not available.") if document_verification else "Document verification was not available.", supporting_evidence=[f"{finding.field_name}: {finding.finding_status} - {finding.explanation}" for finding in document_verification.findings] if document_verification else []))
+
+    # REPAIR BILL VERIFICATION CHECK
+    if repair_bill_verification is not None:
+        check_results["repair_bill"] = "inconclusive"
+        if repair_bill_verification.verification_status == "inconsistent":
+            check_results["repair_bill"] = "flagged"
+            indicators.append(FraudIndicator(indicator_name="Repair bill discrepancy", category="repair_bill", severity="medium", description="One or more repair bill items require investigation because they are inconsistent with the available damage evidence.", supporting_evidence=[f"{item.repair_description}: {item.explanation}" for item in repair_bill_verification.verified_items if item.verification_status == "unsupported"]))
+        elif repair_bill_verification.verification_status == "consistent":
+            check_results["repair_bill"] = "clear"
+        else:
+            check_results["repair_bill"] = "inconclusive"
+        limitations.extend(repair_bill_verification.limitations)
+    check_details.append(FraudCheckDetail(check_name="Repair Bill Verification", status=check_results.get("repair_bill", "inconclusive"), explanation="Compares repair bill items with the available vehicle damage assessment. Unsupported items require human review and do not independently establish fraud.", supporting_evidence=[f"{item.repair_description}: {item.verification_status} - {item.explanation}" for item in repair_bill_verification.verified_items] if repair_bill_verification else []))
+
     # Calculate investigation risk level
 
     if any(item.severity == "high" for item in indicators):

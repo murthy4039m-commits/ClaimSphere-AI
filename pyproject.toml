@@ -20,8 +20,10 @@ dependencies = [
     "pinecone>=7.3.0",
     "psycopg[binary]>=3.3.9",
     "pydantic>=2.14.4",
+    "pymupdf>=2.3",
     "pypdf>=7.1.1",
     "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.37",
     "reportlab>=5.1.1",
     "sqlalchemy>=2.1.9",
     "uvicorn[standard]>=0.54.0",
@@ -38,3 +40,6 @@ packages = ["src/claimsphere_ai"]
 dev = [
     "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

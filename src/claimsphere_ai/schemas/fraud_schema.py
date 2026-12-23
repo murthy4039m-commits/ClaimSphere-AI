@@ -8,6 +8,7 @@ class FraudIndicator(BaseModel):
     )
 
     category: Literal[
+    "repair_bill",
     "policy_timing",
     "customer_identity",
     "vehicle_registration",

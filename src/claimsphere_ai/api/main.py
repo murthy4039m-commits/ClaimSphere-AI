@@ -1,12 +1,20 @@
-
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 from fastapi.responses import FileResponse
-
+import logging
 from claimsphere_ai.schemas.claim_schema import ClaimSubmission
 from claimsphere_ai.graph.policy_graph import policy_graph
 from claimsphere_ai.reports.final_report_generator import (
     generate_final_report,
 )
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import json
+from pydantic import ValidationError
+from tempfile import TemporaryDirectory
+from pathlib import Path
+
+logger = logging.getLogger(__name__)
+
 
 app = FastAPI(
     title="ClaimSphere AI",
@@ -48,7 +56,34 @@ def investigate_claim(submission: ClaimSubmission):
         )
 
     except Exception as exc:
+        logger.exception("Claim investigation failed")
         raise HTTPException(
             status_code=500,
-            detail=f"Claim investigation failed: {str(exc)}",
+            detail="Claim investigation failed due to an internal server error.",
         ) from exc
+
+@app.post("/claims/investigate-with-repair-bill")
+async def investigate_claim_with_repair_bill(claim_data: str = Form(...), repair_bill: UploadFile = File(...)):
+    try:
+        submission = ClaimSubmission.model_validate_json(claim_data)
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid claim data.") from exc
+    if not repair_bill.filename or Path(repair_bill.filename).suffix.lower() != ".pdf":
+        raise HTTPException(status_code=400, detail="Upload a PDF repair bill.")
+    try:
+        content = await repair_bill.read()
+        if not content.startswith(b"%PDF-"):
+            raise HTTPException(status_code=400, detail="The uploaded file is not a valid PDF.")
+        with TemporaryDirectory() as temp_dir:
+            bill_path = Path(temp_dir) / "repair_bill.pdf"
+            bill_path.write_bytes(content)
+            final_state = policy_graph.invoke({"claim_submission": submission, "repair_bill_path": str(bill_path)})
+            report_path = generate_final_report(final_state)
+        return FileResponse(path=report_path, media_type="application/pdf", filename="claimsphere_investigation_report.pdf")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Claim investigation with repair bill failed")
+        raise HTTPException(status_code=500, detail="Claim investigation failed due to an internal server error.") from exc
+    finally:
+        await repair_bill.close()

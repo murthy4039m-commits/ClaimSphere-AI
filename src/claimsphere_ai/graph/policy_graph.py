@@ -34,6 +34,16 @@ from claimsphere_ai.services.privacy_service import redact_sensitive_data
 
 from claimsphere_ai.agents.policy_analysis_agent import run_policy_clause_analysis
 
+from claimsphere_ai.services.repair_bill_service import extract_repair_bill
+from claimsphere_ai.services.repair_verification_service import (
+    verify_repair_bill,
+)
+
+from claimsphere_ai.schemas.repair_bill_schema import ExtractedRepairBill
+from claimsphere_ai.schemas.repair_verification_schema import (
+    RepairBillVerification,
+)
+
 class PolicyGraphState(TypedDict):
     # Initial user inputs
     claim_submission: NotRequired[ClaimSubmission]
@@ -75,6 +85,10 @@ class PolicyGraphState(TypedDict):
 
     # Workflow error
     error: NotRequired[str]
+
+    repair_bill_path: NotRequired[str]
+    repair_bill_result: NotRequired[ExtractedRepairBill]
+    repair_bill_verification_result: NotRequired[RepairBillVerification]
 
 
 
@@ -428,7 +442,34 @@ def document_verification_node(state: PolicyGraphState):
     finally:
         session.close()
 
-        
+def repair_bill_verification_node(state: PolicyGraphState):
+    """Extract and verify repair bill details against assessed vehicle damage."""
+
+    repair_bill_path = state.get("repair_bill_path")
+
+    if not repair_bill_path:
+        return {}
+
+    repair_bill = extract_repair_bill(pdf_path=repair_bill_path)
+
+    damage_result = state.get("damage_result")
+
+    if not damage_result:
+        return {
+            "repair_bill_result": repair_bill,
+        }
+
+    verification = verify_repair_bill(
+        repair_bill=repair_bill,
+        damage_assessment=damage_result,
+    )
+
+    return {
+        "repair_bill_result": repair_bill,
+        "repair_bill_verification_result": verification,
+    }
+
+
 def fraud_detection_node(state: PolicyGraphState):
     """Combine investigation results and assess potential fraud indicators."""
 
@@ -439,6 +480,7 @@ def fraud_detection_node(state: PolicyGraphState):
         damage_assessment=state.get("damage_result"),
         accident_consistency=state.get("accident_consistency_result"),
         document_verification=state.get("document_verification_result"),
+        repair_bill_verification=state.get("repair_bill_verification_result"),
     )
 
     return {"fraud_result": result}
@@ -458,7 +500,7 @@ builder.add_node("vehicle_database_comparison", vehicle_database_comparison_node
 builder.add_node("accident_consistency", accident_consistency_node)
 builder.add_node("document_verification", document_verification_node)
 builder.add_node("fraud_detection", fraud_detection_node)
-
+builder.add_node("repair_bill_verification",repair_bill_verification_node,)
 # Starting point
 builder.add_edge(START, "claim_intake")
 
@@ -472,7 +514,8 @@ builder.add_edge("damage_assessment", "vehicle_identity")
 builder.add_edge("vehicle_identity", "vehicle_database_comparison")
 builder.add_edge("vehicle_database_comparison", "accident_consistency")
 builder.add_edge("accident_consistency", "document_verification")
-builder.add_edge("document_verification", "fraud_detection")
+builder.add_edge("document_verification", "repair_bill_verification")
+builder.add_edge("repair_bill_verification", "fraud_detection")
 builder.add_edge("policy_rag", "policy_analysis")
 builder.add_edge("policy_analysis", "damage_assessment")
 # End workflow
