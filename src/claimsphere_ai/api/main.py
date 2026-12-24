@@ -95,6 +95,7 @@ async def investigate_claim_with_evidence(
     claim_data: str = Form(...),
     vehicle_photos: list[UploadFile] = File(default=[]),
     accident_documents: list[UploadFile] = File(default=[]),
+    repair_bill: UploadFile | None = File(default=None),
 ):
     try:
         submission = ClaimSubmission.model_validate_json(claim_data)
@@ -104,7 +105,12 @@ async def investigate_claim_with_evidence(
     if len(vehicle_photos) > 5 or len(accident_documents) > 5:
         raise HTTPException(status_code=400, detail="Maximum 5 vehicle photos and 5 accident documents allowed.")
 
-    max_file_size = 10 * 1024 * 1024
+    uploads = vehicle_photos + accident_documents
+    if repair_bill:
+        uploads.append(repair_bill)
+
+    max_file_size = 50 * 1024 * 1024
+    max_total_size = 550 * 1024 * 1024
     total_size = 0
 
     try:
@@ -112,16 +118,16 @@ async def investigate_claim_with_evidence(
             temp_path = Path(temp_dir)
             image_paths = []
             accident_evidence_paths = []
+            repair_bill_path = None
 
             for index, photo in enumerate(vehicle_photos):
                 content = await photo.read(max_file_size + 1)
                 total_size += len(content)
 
                 if len(content) > max_file_size:
-                    raise HTTPException(status_code=400, detail="Each uploaded file must be 10 MB or smaller.")
+                    raise HTTPException(status_code=400, detail="Each file must be 50 MB or smaller.")
 
                 suffix = Path(photo.filename or "").suffix.lower()
-
                 if suffix not in {".jpg", ".jpeg", ".png"}:
                     raise HTTPException(status_code=400, detail="Vehicle photos must be JPG, JPEG, or PNG.")
 
@@ -129,7 +135,6 @@ async def investigate_claim_with_evidence(
                     (suffix in {".jpg", ".jpeg"} and content.startswith(b"\xff\xd8\xff"))
                     or (suffix == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n"))
                 )
-
                 if not valid_image:
                     raise HTTPException(status_code=400, detail="Invalid vehicle image file.")
 
@@ -142,25 +147,37 @@ async def investigate_claim_with_evidence(
                 total_size += len(content)
 
                 if len(content) > max_file_size:
-                    raise HTTPException(status_code=400, detail="Each uploaded file must be 10 MB or smaller.")
+                    raise HTTPException(status_code=400, detail="Each file must be 50 MB or smaller.")
 
-                if Path(document.filename or "").suffix.lower() != ".pdf":
-                    raise HTTPException(status_code=400, detail="Accident evidence documents must be PDFs.")
-
-                if not content.startswith(b"%PDF-"):
+                if Path(document.filename or "").suffix.lower() != ".pdf" or not content.startswith(b"%PDF-"):
                     raise HTTPException(status_code=400, detail="Invalid accident evidence PDF.")
 
                 document_path = temp_path / f"accident_evidence_{index}.pdf"
                 document_path.write_bytes(content)
                 accident_evidence_paths.append(str(document_path))
 
-            if total_size > 30 * 1024 * 1024:
-                raise HTTPException(status_code=400, detail="Total upload size must not exceed 30 MB.")
+            if repair_bill:
+                content = await repair_bill.read(max_file_size + 1)
+                total_size += len(content)
+
+                if len(content) > max_file_size:
+                    raise HTTPException(status_code=400, detail="Repair bill must be 50 MB or smaller.")
+
+                if Path(repair_bill.filename or "").suffix.lower() != ".pdf" or not content.startswith(b"%PDF-"):
+                    raise HTTPException(status_code=400, detail="Invalid repair bill PDF.")
+
+                bill_path = temp_path / "repair_bill.pdf"
+                bill_path.write_bytes(content)
+                repair_bill_path = str(bill_path)
+
+            if total_size > max_total_size:
+                raise HTTPException(status_code=400, detail="Total upload size must not exceed 550 MB.")
 
             final_state = policy_graph.invoke({
                 "claim_submission": submission,
                 "image_paths": image_paths,
                 "accident_evidence_paths": accident_evidence_paths,
+                "repair_bill_path": repair_bill_path,
             })
 
             report_path = generate_final_report(final_state)
@@ -180,5 +197,5 @@ async def investigate_claim_with_evidence(
             detail="Claim investigation failed due to an internal server error.",
         ) from exc
     finally:
-        for upload in vehicle_photos + accident_documents:
+        for upload in uploads:
             await upload.close()
