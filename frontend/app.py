@@ -181,8 +181,14 @@ if submitted:
                         st.write("Server:", response.headers.get("server"))
                         st.code(repr(response.text[:3000]))
 
-                except requests.exceptions.Timeout:
-                    st.error("The investigation timed out. Please try again.")
+                
+                except requests.exceptions.Timeout as exc:
+                    st.error("Investigation request timed out.")
+                    st.write("Exception type:", type(exc).__name__)
+                    st.code(repr(exc))
 
-                except requests.exceptions.RequestException:
+                except requests.exceptions.RequestException as exc:
                     st.error("Could not connect to the ClaimSphere AI backend.")
+                    st.write("Exception type:", type(exc).__name__)
+                    st.code(repr(exc))
+                
