@@ -162,6 +162,7 @@ if submitted:
                     else:
                         job_data = response.json()
                         job_id = job_data["job_id"]
+                        st.session_state["claim_job_id"] = job_id
 
                         st.success("Investigation submitted successfully!")
 
@@ -215,3 +216,42 @@ if submitted:
                 except Exception as exc:
                     st.error("An unexpected error occurred.")
                     st.code(repr(exc))
+if st.session_state.get("claim_job_id"):
+    saved_job_id = st.session_state["claim_job_id"]
+
+    if st.button("Check Investigation Status"):
+        try:
+            status_response = requests.get(
+                f"{API_URL}/claims/investigation-status/{saved_job_id}",
+                timeout=30,
+            )
+            status_response.raise_for_status()
+            current_status = status_response.json()["status"]
+
+            if current_status == "completed":
+                report_response = requests.get(
+                    f"{API_URL}/claims/investigation-report/{saved_job_id}",
+                    timeout=60,
+                )
+                report_response.raise_for_status()
+
+                st.success("Investigation completed. Your report is ready!")
+
+                st.download_button(
+                    label="Download Investigation Report (PDF)",
+                    data=report_response.content,
+                    file_name="claimsphere_investigation_report.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key="saved_report_download",
+                )
+            elif current_status == "processing":
+                st.info("Investigation is still processing. Check again later.")
+            else:
+                st.error("Investigation failed.")
+
+        except requests.exceptions.RequestException as exc:
+            st.error("Could not retrieve investigation status or report.")
+            st.code(repr(exc))
+
+st.write("Saved Job ID:", st.session_state.get("claim_job_id", "Not found"))
