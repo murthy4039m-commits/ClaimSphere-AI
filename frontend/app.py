@@ -1,6 +1,7 @@
 import streamlit as st
 import requests
 from datetime import date
+import time
 
 API_URL = "https://claimsphere-ai-ejmx.onrender.com"
 
@@ -147,48 +148,70 @@ if submitted:
 
             with st.spinner("Investigating claim and generating report..."):
                 try:
-                    
-                    if vehicle_photos or accident_documents or repair_bill:
-                        response = requests.post(
-                            f"{API_URL}/claims/investigate-with-evidence",
-                            data={"claim_data": __import__("json").dumps(claim_data)},
-                            files=files,
-                            timeout=900
-                        )
+                    response = requests.post(
+                        f"{API_URL}/claims/investigate-with-evidence",
+                        data={"claim_data": __import__("json").dumps(claim_data)},
+                        files=files,
+                        timeout=900,
+                    )
+
+                    if response.status_code != 200:
+                        st.error(f"Investigation submission failed (HTTP {response.status_code})")
+                        st.code(repr(response.text[:3000]))
+
                     else:
-                        response = requests.post(
-                            f"{API_URL}/claims/investigate",
-                            json=claim_data,
-                            timeout=900
-                        )
-                    if response.status_code == 200:
-                        if "application/pdf" in response.headers.get("content-type", ""):
+                        job_data = response.json()
+                        job_id = job_data["job_id"]
+
+                        st.success("Investigation submitted successfully!")
+
+                        completed = False
+
+                        for attempt in range(180):
+                            time.sleep(5)
+
+                            status_response = requests.get(
+                                f"{API_URL}/claims/investigation-status/{job_id}",
+                                timeout=30,
+                            )
+
+                            status_response.raise_for_status()
+                            status = status_response.json()["status"]
+
+                            if status == "completed":
+                                completed = True
+                                break
+
+                            if status == "failed":
+                                st.error("The investigation failed during processing.")
+                                break
+
+                        if completed:
+                            report_response = requests.get(
+                                f"{API_URL}/claims/investigation-report/{job_id}",
+                                timeout=60,
+                            )
+
+                            report_response.raise_for_status()
+
                             st.success("Investigation completed. Your report is ready!")
 
                             st.download_button(
                                 label="Download Investigation Report (PDF)",
-                                data=response.content,
+                                data=report_response.content,
                                 file_name="claimsphere_investigation_report.pdf",
                                 mime="application/pdf",
-                                use_container_width=True
+                                use_container_width=True,
                             )
-                        else:
-                            st.error("The server did not return a PDF report.")
 
-                    else:
-                        st.error(f"Investigation failed (HTTP {response.status_code})")
-                        st.write("Content-Type:", response.headers.get("content-type"))
-                        st.write("Server:", response.headers.get("server"))
-                        st.code(repr(response.text[:3000]))
-
-                
-                except requests.exceptions.Timeout as exc:
-                    st.error("Investigation request timed out.")
-                    st.write("Exception type:", type(exc).__name__)
-                    st.code(repr(exc))
+                        elif status != "failed":
+                            st.warning("Investigation is still processing. Please check again later.")
 
                 except requests.exceptions.RequestException as exc:
-                    st.error("Could not connect to the ClaimSphere AI backend.")
+                    st.error("Could not communicate with the ClaimSphere AI backend.")
                     st.write("Exception type:", type(exc).__name__)
                     st.code(repr(exc))
-                
+
+                except Exception as exc:
+                    st.error("An unexpected error occurred.")
+                    st.code(repr(exc))
