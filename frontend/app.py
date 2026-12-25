@@ -176,7 +176,10 @@ if submitted:
                             st.error("The server did not return a PDF report.")
 
                     else:
-                        st.error(f"Investigation failed: {response.text}")
+                        st.error(f"Investigation failed (HTTP {response.status_code})")
+                        st.write("Content-Type:", response.headers.get("content-type"))
+                        st.write("Server:", response.headers.get("server"))
+                        st.code(repr(response.text[:3000]))
 
                 except requests.exceptions.Timeout:
                     st.error("The investigation timed out. Please try again.")
