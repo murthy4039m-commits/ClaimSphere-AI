@@ -167,7 +167,7 @@ if submitted:
 
                         completed = False
 
-                        for attempt in range(180):
+                        for attempt in range(300):
                             time.sleep(5)
 
                             status_response = requests.get(
